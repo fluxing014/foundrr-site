@@ -2,11 +2,23 @@
   const cfg = window.FOUNDRR_SUPABASE_URL && window.FOUNDRR_SUPABASE_ANON_KEY;
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let sb, user, profile;
+  let sb, user, profile, promoCountdownInterval=null;
   const notify = (msg, bad=false) => { const el=$('toast'); el.textContent=msg; el.classList.remove('hidden'); el.style.borderColor=bad?'#b95d55':'var(--gold)'; setTimeout(()=>el.classList.add('hidden'),4800); };
   const authMessage = (msg,bad=false) => { const el=$('authMsg'); el.textContent=msg; el.className='notice '+(bad?'bad':'good'); };
   const formatNaira = kobo => '₦'+(Number(kobo||0)/100).toLocaleString('en-NG',{maximumFractionDigits:2});
   const slugify = s => s.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  function updatePromoCountdown(deadline){
+    const el=$('promoCountdown');
+    if(promoCountdownInterval){clearInterval(promoCountdownInterval);promoCountdownInterval=null;}
+    if(!el||!Number.isFinite(deadline)){if(el)el.textContent='';return;}
+    const tick=()=>{
+      const left=deadline-Date.now();
+      if(left<=0){el.textContent='The 30-day promotional period has ended.';clearInterval(promoCountdownInterval);promoCountdownInterval=null;loadPayments();return;}
+      const seconds=Math.floor(left/1000),days=Math.floor(seconds/86400),hours=Math.floor((seconds%86400)/3600),minutes=Math.floor((seconds%3600)/60),secs=seconds%60;
+      el.textContent=`Time left to complete the ₦14,997 total: ${days}d ${hours}h ${minutes}m ${secs}s`;
+    };
+    tick();promoCountdownInterval=setInterval(tick,1000);
+  }
   function switchPane(name){ document.querySelectorAll('.pane').forEach(x=>x.classList.toggle('hidden',x.id!==`pane-${name}`)); document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('active',x.dataset.pane===name)); if(name==='admin'&&profile?.role==='admin') loadAdmin(); }
   async function init(){
     if(!cfg||!window.supabase){ $('authMsg').textContent='Supabase connection settings are not loaded. Check supabase-config.js and network access.'; $('authMsg').classList.remove('hidden'); return; }
@@ -17,7 +29,7 @@
     const params=new URLSearchParams(location.search),ref=params.get('reference')||params.get('trxref');
     if(params.get('payment')==='return'&&ref){$('reference').value=ref; switchPane('payments'); if(session?.user) await verifyReference(ref); history.replaceState({},'',location.pathname);}
   }
-  function resetUI(){ user=null;profile=null;$('signedAs').textContent='Not signed in';$('authArea').classList.remove('hidden');$('memberApp').classList.add('hidden');$('signout').classList.add('hidden');$('adminNav').classList.add('hidden'); }
+  function resetUI(){ if(promoCountdownInterval){clearInterval(promoCountdownInterval);promoCountdownInterval=null;} user=null;profile=null;$('promoCountdown').textContent='';$('signedAs').textContent='Not signed in';$('authArea').classList.remove('hidden');$('memberApp').classList.add('hidden');$('signout').classList.add('hidden');$('adminNav').classList.add('hidden'); }
   async function setUser(u){ user=u; $('signedAs').textContent=u.email||''; $('authArea').classList.add('hidden');$('memberApp').classList.remove('hidden');$('signout').classList.remove('hidden'); await loadProfile(); }
   async function loadProfile(){
     const {data,error}=await sb.from('profiles').select('*').eq('id',user.id).single();
@@ -48,25 +60,33 @@
     const rows=result.data||[], paidTotal=rows.filter(p=>p.status==='success').reduce((s,p)=>s+Number(p.amount_kobo||0),0);
     const readerDate=profile.reader_access_granted_at?Date.parse(profile.reader_access_granted_at):NaN;
     const deadline=Number.isFinite(readerDate)?readerDate+30*24*60*60*1000:null;
-    const expired=deadline!==null&&Date.now()>deadline;
     const readerPlan=profile.access_tier==='reader'&&profile.plan_code==='reader_installment';
+    const expired=deadline!==null&&Date.now()>=deadline;
     const promoRemaining=Math.max(0,1499700-paidTotal), standardRemaining=Math.max(0,3500000-paidTotal);
-    $('payStatus').textContent=profile.access_tier==='full'?'Full vault access is active.':readerPlan?(expired?`The 30-day promotional period has ended. Verified payments are credited toward ₦35,000; remaining balance: ${formatNaira(standardRemaining)}.`:`Your 30-day promotional period ends ${new Date(deadline).toLocaleString('en-NG')}. Verified payments count toward ₦14,997; remaining balance: ${formatNaira(promoRemaining)}.`):'Choose a membership option. Access is granted only after Paystack verifies payment.';
-    const promoEligible=readerPlan&&!expired&&Number(profile.installments_paid)<7;
-    const standardEligible=readerPlan&&expired&&standardRemaining>0;
-    $('startInstallment').classList.toggle('hidden',!promoEligible);
+    const standardEligible=readerPlan&&deadline!==null&&expired&&standardRemaining>0;
+    const promoEligible=readerPlan&&deadline!==null&&!expired&&promoRemaining>0;
+    updatePromoCountdown(promoEligible?deadline:null);
+    if(profile.access_tier==='full')$('payStatus').textContent='Full vault access is active.';
+    else if(readerPlan&&deadline===null)$('payStatus').textContent='Your reader period start date could not be loaded. Contact FOUNDRR support before paying.';
+    else if(standardEligible)$('payStatus').textContent=`The 30-day promotional period has ended. Verified payments count toward ₦35,000; paid so far: ${formatNaira(paidTotal)}; remaining: ${formatNaira(standardRemaining)}. You may continue with flexible payments; there is no further deadline.`;
+    else if(promoEligible)$('payStatus').textContent=`Verified payments so far: ${formatNaira(paidTotal)} of ₦14,997. Remaining promotional balance: ${formatNaira(promoRemaining)}. Choose any amount to pay; full access unlocks only when the total is verified.`;
+    else $('payStatus').textContent='Choose a membership option. Access is granted only after Paystack verifies payment.';
     $('installmentBox').classList.toggle('hidden',!readerPlan);
-    $('standardInstallmentControls').classList.toggle('hidden',!standardEligible);
-    if(readerPlan&&expired){$('installmentBox').textContent=`The promotional window expired. You may continue with flexible payments toward the ₦35,000 total. Remaining balance: ${formatNaira(standardRemaining)}.`;}
-    else if(promoEligible){const next=Number(profile.installments_paid)+1,amt=next<7?'₦1,857':'₦1,855';$('installmentBox').textContent=`Promotional installment ${next} of 7: ${amt}. The ₦12,997 balance must be completed within 30 days of the reader payment.`;}
-    else if(readerPlan){$('installmentBox').textContent='The promotional installment schedule is complete.';}
+    $('standardInstallmentControls').classList.toggle('hidden',!((promoEligible||standardEligible)));
+    if(readerPlan&&deadline===null)$('installmentBox').textContent='Reader payment date is missing. Contact FOUNDRR support before making another payment.';
+    else if(standardEligible)$('installmentBox').textContent=`The promotional window has ended. Your target is now ₦35,000; verified payments are credited and flexible amounts are accepted. Remaining balance: ${formatNaira(standardRemaining)}.`;
+    else if(promoEligible)$('installmentBox').textContent=`During the 30-day promotion, choose any amount toward ₦14,997. Your ₦2,000 reader payment and all other verified payments count toward the total. Current remaining balance: ${formatNaira(promoRemaining)}.`;
     const readerButton=document.querySelector('[data-checkout="reader_entry"]');
     const promoButton=document.querySelector('[data-checkout="full_promo"]');
     const standardButton=document.querySelector('[data-checkout="full_standard"]');
     if(readerButton)readerButton.disabled=profile.access_tier!=='none'||paidTotal>0;
     if(promoButton){promoButton.disabled=profile.access_tier==='full'||(readerPlan&&expired);promoButton.textContent=readerPlan?'Pay remaining promotional balance':'Pay ₦14,997 once';}
-    if(standardButton){standardButton.disabled=profile.access_tier==='full';standardButton.textContent=readerPlan&&expired?'Pay remaining standard balance':'Pay ₦35,000 once';}
-    const maxStandard=$('standardInstallmentAmount'); if(maxStandard)maxStandard.max=(standardRemaining/100).toFixed(2);
+    if(standardButton){standardButton.disabled=profile.access_tier==='full'||!standardEligible;standardButton.textContent=standardEligible?'Pay remaining standard balance':'₦35,000 after 30 days';}
+    const amountInput=$('standardInstallmentAmount'),amountLabel=$('installmentAmountLabel'),installmentButton=$('startInstallment');
+    const currentRemaining=expired?standardRemaining:promoRemaining;
+    if(amountInput)amountInput.max=(currentRemaining/100).toFixed(2);
+    if(amountLabel)amountLabel.textContent=expired?'Choose any amount toward the ₦35,000 balance (₦)':'Choose any amount toward the ₦14,997 balance (₦)';
+    if(installmentButton)installmentButton.textContent=expired?'Pay this amount toward ₦35,000':'Pay this amount toward ₦14,997';
     $('paymentList').innerHTML='<h3>Your payments</h3>'+((rows).map(p=>`<div class="item row"><div><b>${esc(p.payment_kind.replaceAll('_',' '))}</b><div class="hint">${esc(p.provider_reference)} · ${new Date(p.created_at).toLocaleString('en-NG')}</div></div><div>${formatNaira(p.amount_kobo)} · <span class="pill">${esc(p.status.toUpperCase())}</span></div></div>`).join('')||'<p class="muted">No payment records yet.</p>');
     if(profile.access_tier==='full') loadVault();
   }
@@ -76,9 +96,10 @@
     if(error||!data?.authorization_url){notify(data?.error||error?.message||'Could not start checkout. No access was granted.',true);if(button)button.disabled=false;return;}
     location.href=data.authorization_url;
   }
-  async function startInstallment(button,standard=false){
-    let body={};
-    if(standard){const value=Number($('standardInstallmentAmount').value);if(!Number.isFinite(value)||value<=0){notify('Enter a valid installment amount in naira.',true);return;}body.amount_kobo=Math.round(value*100);}
+  async function startInstallment(button){
+    const value=Number($('standardInstallmentAmount').value);
+    if(!Number.isFinite(value)||value<=0){notify('Enter an amount greater than zero.',true);return;}
+    const body={amount_kobo:Math.round(value*100)};
     if(button)button.disabled=true;
     const {data,error}=await sb.functions.invoke('start-installment',{body});
     if(error||!data?.authorization_url){notify(data?.error||error?.message||'Could not start installment. No access was granted.',true);if(button)button.disabled=false;return;}
@@ -97,10 +118,10 @@
       const payload={content_type:type,minimum_tier:$('minimumTier').value,title:$('contentTitle').value.trim(),slug:slugify($('contentSlug').value),excerpt:$('contentExcerpt').value.trim(),body_markdown:type==='blog'?$('contentBody').value:'',storage_path:storagePath,is_published:$('isPublished').checked,published_at:$('isPublished').checked?new Date().toISOString():null,created_by:user.id};
       const q=id?sb.from('content_items').update(payload).eq('id',id):sb.from('content_items').insert(payload);const {error}=await q;if(error)throw error;$('contentForm').reset();$('contentId').value='';$('currentPdf').textContent='';toggleContentFields();notify('Content saved.');await loadAdminContent();}catch(e){notify(e.message||'Could not save content.',true);}}
   async function loadProducts(){const {data,error}=await sb.from('vault_products').select('*').order('display_order');const box=$('productList');if(error){box.textContent=error.message;return;}box.innerHTML=(data||[]).map(p=>`<details class="item"><summary><b>${esc(p.title)}</b> <small class="hint">${esc(p.category)} · order ${p.display_order} · ${p.is_active?'active':'hidden'}</small></summary><div class="fields" style="margin-top:12px"><div class="field"><label>Title</label><input data-f="title" value="${esc(p.title)}"></div><div class="field"><label>Category</label><input data-f="category" value="${esc(p.category)}"></div><div class="field full"><label>Description</label><textarea data-f="description">${esc(p.description)}</textarea></div><div class="field full"><label>Destination URL</label><input data-f="destination_url" value="${esc(p.destination_url)}"></div><div class="field"><label>Display order</label><input data-f="display_order" type="number" value="${p.display_order}"></div><div class="field"><label><input data-f="is_active" type="checkbox" ${p.is_active?'checked':''} style="width:auto"> Visible in member vault</label></div></div><div class="actions"><button class="btn small" data-save-product="${esc(p.id)}">Save changes</button></div></details>`).join('')||'<p>No vault products found.</p>';box.querySelectorAll('[data-save-product]').forEach(b=>b.onclick=async()=>{const det=b.closest('details'),data={};det.querySelectorAll('[data-f]').forEach(i=>data[i.dataset.f]=i.type==='checkbox'?i.checked:i.type==='number'?Number(i.value):i.value.trim());const {error}=await sb.from('vault_products').update(data).eq('id',b.dataset.saveProduct);if(error)notify(error.message,true);else notify('Vault entry updated.');});}
-  async function loadMembersPayments(){const [members,payments]=await Promise.all([sb.from('profiles').select('id,email,display_name,role,access_tier,plan_code,installments_paid,created_at').order('created_at',{ascending:false}),sb.from('membership_payments').select('payer_email,provider_reference,payment_kind,amount_kobo,installment_number,status,access_applied,application_note,verified_at,created_at').order('created_at',{ascending:false}).limit(200)]);const mbox=$('membersTable'),pbox=$('adminPayments');if(members.error){mbox.innerHTML=`<div class="notice bad">${esc(members.error.message)}</div>`;}else{const rows=members.data||[];mbox.innerHTML=`<table><thead><tr><th>Member</th><th>Email</th><th>Role</th><th>Tier</th><th>Plan</th><th>Installments</th><th>Joined</th></tr></thead><tbody>${rows.map(m=>`<tr><td>${esc(m.display_name||'—')}</td><td>${esc(m.email)}</td><td>${esc(m.role)}</td><td><span class="pill">${esc(m.access_tier)}</span></td><td>${esc(m.plan_code)}</td><td>${m.installments_paid}/7</td><td>${new Date(m.created_at).toLocaleDateString('en-NG')}</td></tr>`).join('')}</tbody></table>`;}
+  async function loadMembersPayments(){const [members,payments]=await Promise.all([sb.from('profiles').select('id,email,display_name,role,access_tier,plan_code,installments_paid,created_at').order('created_at',{ascending:false}),sb.from('membership_payments').select('payer_email,provider_reference,payment_kind,amount_kobo,installment_number,status,access_applied,application_note,verified_at,created_at').order('created_at',{ascending:false}).limit(200)]);const mbox=$('membersTable'),pbox=$('adminPayments');if(members.error){mbox.innerHTML=`<div class="notice bad">${esc(members.error.message)}</div>`;}else{const rows=members.data||[];mbox.innerHTML=`<table><thead><tr><th>Member</th><th>Email</th><th>Role</th><th>Tier</th><th>Plan</th><th>Partial payments</th><th>Joined</th></tr></thead><tbody>${rows.map(m=>`<tr><td>${esc(m.display_name||'—')}</td><td>${esc(m.email)}</td><td>${esc(m.role)}</td><td><span class="pill">${esc(m.access_tier)}</span></td><td>${esc(m.plan_code)}</td><td>${m.installments_paid}</td><td>${new Date(m.created_at).toLocaleDateString('en-NG')}</td></tr>`).join('')}</tbody></table>`;}
     if(payments.error){pbox.innerHTML=`<div class="notice bad">${esc(payments.error.message)}</div>`;}else pbox.innerHTML=`<table><thead><tr><th>Email</th><th>Reference</th><th>Kind</th><th>Amount</th><th>Installment</th><th>Status</th><th>Access applied</th><th>Note</th><th>Created</th><th>Verified</th></tr></thead><tbody>${(payments.data||[]).map(p=>`<tr><td>${esc(p.payer_email)}</td><td>${esc(p.provider_reference)}</td><td>${esc(p.payment_kind)}</td><td>${formatNaira(p.amount_kobo)}</td><td>${p.installment_number||'—'}</td><td>${esc(p.status)}</td><td>${p.access_applied?'Yes':'No'}</td><td>${esc(p.application_note||'—')}</td><td>${new Date(p.created_at).toLocaleString('en-NG')}</td><td>${p.verified_at?new Date(p.verified_at).toLocaleString('en-NG'):'—'}</td></tr>`).join('')}</tbody></table>`;
   }
-  $('login').onclick=signIn;$('signup').onclick=signUp;$('signout').onclick=async()=>{await sb.auth.signOut();resetUI();};$('verifyRef').onclick=()=>verifyReference($('reference').value.trim());$('startInstallment').onclick=()=>startInstallment($('startInstallment'),false);$('startStandardInstallment').onclick=()=>startInstallment($('startStandardInstallment'),true);document.querySelectorAll('[data-checkout]').forEach(b=>b.onclick=()=>startMembershipCheckout(b.dataset.checkout,b));$('refreshContent').onclick=loadContent;$('refreshAdmin').onclick=loadAdmin;$('contentType').onchange=toggleContentFields;$('contentTitle').oninput=()=>{if(!$('contentSlug').dataset.edited)$('contentSlug').value=slugify($('contentTitle').value);};$('contentSlug').oninput=()=>{$('contentSlug').dataset.edited='true';};$('contentForm').onsubmit=saveContent;$('clearContent').onclick=()=>{$('contentForm').reset();$('contentId').value='';$('currentPdf').textContent='';toggleContentFields();};
+  $('login').onclick=signIn;$('signup').onclick=signUp;$('signout').onclick=async()=>{await sb.auth.signOut();resetUI();};$('verifyRef').onclick=()=>verifyReference($('reference').value.trim());$('startInstallment').onclick=()=>startInstallment($('startInstallment'));document.querySelectorAll('[data-checkout]').forEach(b=>b.onclick=()=>startMembershipCheckout(b.dataset.checkout,b));$('refreshContent').onclick=loadContent;$('refreshAdmin').onclick=loadAdmin;$('contentType').onchange=toggleContentFields;$('contentTitle').oninput=()=>{if(!$('contentSlug').dataset.edited)$('contentSlug').value=slugify($('contentTitle').value);};$('contentSlug').oninput=()=>{$('contentSlug').dataset.edited='true';};$('contentForm').onsubmit=saveContent;$('clearContent').onclick=()=>{$('contentForm').reset();$('contentId').value='';$('currentPdf').textContent='';toggleContentFields();};
   document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>switchPane(b.dataset.pane));document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)switchPane(g.dataset.go);});
   init();
 })();
