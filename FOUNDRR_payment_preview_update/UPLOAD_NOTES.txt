@@ -1,0 +1,5 @@
+FOUNDRR payment preview source bundle.
+
+The static site is placed under public_siteindex.html/public_site to match the current Vercel project's configured root path. Supabase functions and migrations are included for source tracking; they are not bundled into the static website. This is an isolated preview update; do not merge to main or deploy to production until payment tests pass.
+
+No server-side credentials are included. supabase-config.js contains only the browser-side publishable configuration.
