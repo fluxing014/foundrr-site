@@ -427,7 +427,7 @@ body{background:#f5f4ef;color:#11141a}
           <div class="price-amount">₦35,000</div>
           <ul><li>44-product Digital Product Vault</li><li>Five Academy learning areas</li><li>Sales Engine tools and templates</li><li>Traffic & Distribution planning tools</li><li>25-day Execution System</li><li>Member dashboard and activity tracking</li></ul>
           <button class="btn btn-gold price-button" onclick="beginCheckout('complete')">Get Complete Access — ₦35,000</button>
-          <p class="price-foot">Checkout is not connected in this preview.</p>
+          <p class="price-foot">Continue in the secure member dashboard. Full access follows verified payment.</p>
         </article>
         <article class="price-card price-card-featured">
           <span class="price-label">FOUNDRR LAUNCH OFFER</span>
@@ -436,7 +436,7 @@ body{background:#f5f4ef;color:#11141a}
           <div class="price-amount"><s>₦35,000</s> ₦14,997</div>
           <ul><li>Everything in Complete Access</li><li>Full FOUNDRR member experience</li><li>Digital products, academy and selling tools</li><li>Execution calendar and progress tracking</li></ul>
           <button class="btn btn-gold price-button" onclick="beginCheckout('launch')">Claim the ₦14,997 Launch Offer</button>
-          <p class="price-foot">Introductory FOUNDRR access.</p>
+          <p class="price-foot">Pay once; full access begins only after Paystack verifies the payment.</p>
         </article>
         <article class="price-card price-card-deposit">
           <span class="popular-pill">MOST POPULAR</span>
@@ -444,12 +444,12 @@ body{background:#f5f4ef;color:#11141a}
           <h3>Secure Your Offer</h3>
           <p class="price-description">Not ready to pay the full amount today? Reserve your launch offer with a smaller first payment.</p>
           <div class="price-amount">₦2,000</div>
-          <div class="deposit-terms"><b>Deposit payment</b><span>₦2,000 deposit toward the ₦14,997 launch price.</span><span>Remaining balance: ₦12,997, due within 30 days.</span><span>Full access begins after the balance is paid.</span></div>
+          <div class="deposit-terms"><b>Reader access payment</b><span>₦2,000 gives reader access only and counts toward the ₦14,997 full-access total.</span><span>Remaining balance: ₦12,997, due within 30 days.</span><span>If the 30-day period expires, the total changes to ₦35,000; all verified payments are credited.</span><span>Full access begins only after the applicable total is verified.</span></div>
           <button class="btn btn-gold price-button" onclick="beginCheckout('deposit')">Secure My Offer — ₦2,000</button>
-          <p class="price-foot">Paystack checkout is not connected in this preview.</p>
+          <p class="price-foot">Reader access only after the ₦2,000 payment is verified. Full access waits for the full applicable total.</p>
         </article>
       </div>
-      <div id="checkoutStatus" class="checkout-status" role="status">Preview only: payment processing is not connected. Clicking a price option will not charge you.</div>
+      <div id="checkoutStatus" class="checkout-status" role="status">Choose a membership option to continue in the secure member dashboard. Access is granted only after Paystack verifies payment.</div>
     </div>
   </section>
 
@@ -553,8 +553,8 @@ body{background:#f5f4ef;color:#11141a}
     <details><summary>Can I resell every product?</summary><p>Check each product's rules first. Some files may not be cleared for resale.</p></details>
     <details><summary>Do I need ads or followers?</summary><p>Not necessarily. The approach encourages testing relevant channels first, but the best acquisition method depends on your audience, offer, platform rules and budget. Paid ads involve risk and are not required or guaranteed to work.</p></details>
     <details><summary>Will I make ₦500K in 25 days?</summary><p>The 25-day calendar is designed to help you work toward ₦500K in sales. Your outcome depends on your offer, audience, market and execution.</p></details>
-    <details><summary>What are the three access options?</summary><p>Complete Access is ₦35,000. Launch Access is ₦14,997. You can also pay a ₦2,000 deposit toward the launch price, with the remaining ₦12,997 due within 30 days. Full access begins after the balance is paid. No payment is accepted in this preview.</p></details>
-    <details><summary>Can I pay on this page?</summary><p>No. Checkout is not connected. The pricing cards are a preview; clicking them does not charge you or grant access. The deposit terms and launch eligibility must be finalized before payments open.</p></details><details><summary>How do I access the member app?</summary><p>Create or use an account in the preview backend. Paid membership access and protected resource delivery have not been connected to a payment provider yet.</p></details>
+    <details><summary>What are the access options?</summary><p>Pay ₦14,997 once for full access after verification, or pay ₦2,000 for reader access only. The ₦2,000 counts toward the ₦14,997 total; the remaining ₦12,997 is due within 30 days. If the deadline passes before the total is completed, the target becomes ₦35,000 and all verified payments are credited. Full access begins only after Paystack verifies the applicable total.</p></details>
+    <details><summary>Can I pay on this page?</summary><p>No. Checkout is not connected. The pricing cards are a preview; clicking them does not charge you or grant access. The deposit terms and launch eligibility must be finalized before payments open.</p></details><details><summary>How do I access the member app?</summary><p>Create or sign in to your account in the secure member dashboard. Reader access and the full vault are controlled by verified Paystack payments; full access is not granted by the ₦2,000 reader payment alone.</p></details>
   </section>
 
   <section class="wrap closing-analogy">
@@ -898,17 +898,11 @@ async function loadAdminLeads(){
   try{const h={Authorization:'Bearer '+token};const [ovr,lr]=await Promise.all([fetch('/api/admin/overview',{headers:h}),fetch('/api/admin/leads',{headers:h})]);if(!ovr.ok||!lr.ok)throw new Error('Admin access required. Sign in with admin credentials.');const a=await ovr.json(),b=await lr.json();document.getElementById('adminUsers').textContent=a.registrations;document.getElementById('adminLeads').textContent=a.book_requests;document.getElementById('adminPremium').textContent=a.premium;document.getElementById('adminRevenue').textContent='₦'+Number(a.revenue).toLocaleString();if(!b.leads.length){box.innerHTML='<p class="micro">No guide requests saved yet.</p>';return}const table=document.createElement('table');table.style.width='100%';table.style.borderCollapse='collapse';const head=document.createElement('tr');['Name','Email','WhatsApp','Updates opted in?','Requested'].forEach(x=>{const th=document.createElement('th');th.textContent=x;th.style.textAlign='left';th.style.padding='8px';head.appendChild(th)});table.appendChild(head);b.leads.forEach(l=>{const tr=document.createElement('tr');[l.name,l.email,l.whatsapp||'—',l.marketing_opt_in?'Yes':'No',new Date(l.updated_at*1000).toLocaleString()].forEach(x=>{const td=document.createElement('td');td.textContent=x;td.style.padding='8px';td.style.borderTop='1px solid #ddd';tr.appendChild(td)});table.appendChild(tr)});box.replaceChildren(table);}catch(e){box.textContent=e.message}
 }
 
-async function beginCheckout(tier){
+function beginCheckout(tier){
   const box=document.getElementById('checkoutStatus');
-  const amounts={complete:35000,launch:14997,deposit:2000};
-  const names={complete:'Complete Access — ₦35,000',launch:'Launch Offer — ₦14,997',deposit:'₦2,000 deposit — ₦12,997 balance due within 30 days'};
-  box.classList.add('visible');box.textContent=`${names[tier]||'FOUNDRR access'}: checking checkout status…`;
-  try{
-    const response=await fetch('/api/purchase',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tier,amount:amounts[tier]})});
-    const result=await response.json();
-    box.textContent=result.error||'Checkout is not connected. No payment was processed.';
-  }catch(error){box.textContent='Checkout is not connected in this preview. No payment was processed.';}
-  box.scrollIntoView({behavior:'smooth',block:'nearest'});
+  box.classList.add('visible');
+  box.textContent='Continue in the secure member dashboard. Reader access and full access are applied only after the required Paystack payment is verified.';
+  window.location.href='dashboard.html#payments';
 }
 
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',2600)}
