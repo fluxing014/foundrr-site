@@ -9,14 +9,15 @@
   async function copyLink(value){try{await navigator.clipboard.writeText(value);return true;}catch{const input=document.createElement('textarea');input.value=value;input.setAttribute('readonly','');input.style.position='fixed';input.style.opacity='0';document.body.appendChild(input);input.select();let copied=false;try{copied=document.execCommand('copy');}finally{input.remove();}return copied;}}
   const slugify = s => s.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   function updatePromoCountdown(deadline){
-    const el=$('promoCountdown');
+    const el=$('promoCountdown'),homeEl=$('homePromoCountdown');
     if(promoCountdownInterval){clearInterval(promoCountdownInterval);promoCountdownInterval=null;}
     if(!el||!Number.isFinite(deadline)){if(el)el.textContent='';return;}
     const tick=()=>{
       const left=deadline-Date.now();
-      if(left<=0){el.textContent='The 30-day promotional period has ended.';clearInterval(promoCountdownInterval);promoCountdownInterval=null;loadPayments();return;}
+      if(left<=0){el.textContent='The 30-day promotional period has ended.';if(homeEl)homeEl.textContent='The 30-day promotional window has ended.';clearInterval(promoCountdownInterval);promoCountdownInterval=null;loadPayments();return;}
       const seconds=Math.floor(left/1000),days=Math.floor(seconds/86400),hours=Math.floor((seconds%86400)/3600),minutes=Math.floor((seconds%3600)/60),secs=seconds%60;
-      el.textContent=`Time left to complete the ₦14,997 total: ${days}d ${hours}h ${minutes}m ${secs}s`;
+      const label=`Time left to complete the ₦14,997 total: ${days}d ${hours}h ${minutes}m ${secs}s`;
+      el.textContent=label;if(homeEl)homeEl.textContent=label;
     };
     tick();promoCountdownInterval=setInterval(tick,1000);
   }
@@ -74,6 +75,16 @@
     const promoRemaining=Math.max(0,1499700-paidTotal), standardRemaining=Math.max(0,3500000-paidTotal);
     const standardEligible=readerPlan&&deadline!==null&&expired&&standardRemaining>0;
     const promoEligible=readerPlan&&deadline!==null&&!expired&&promoRemaining>0;
+    const homeTarget=standardEligible||paidTotal>=3500000?3500000:1499700;
+    const homeRemaining=profile.access_tier==='full'?0:Math.max(0,homeTarget-paidTotal);
+    const homePercent=profile.access_tier==='full'?100:Math.min(100,Math.round((paidTotal/homeTarget)*100));
+    if($('homePaid'))$('homePaid').textContent=formatNaira(paidTotal);
+    if($('homeTarget'))$('homeTarget').textContent=formatNaira(homeTarget);
+    if($('homeRemaining'))$('homeRemaining').textContent=formatNaira(homeRemaining);
+    if($('homeProgressFill'))$('homeProgressFill').style.width=homePercent+'%';
+    const homeProgress=$('homeProgressFill')?.parentElement;if(homeProgress){homeProgress.setAttribute('aria-valuenow',String(homePercent));homeProgress.setAttribute('aria-valuetext',`${homePercent}% of the current target`);}
+    if($('homeAccessStatus'))$('homeAccessStatus').textContent=profile.access_tier==='full'?'Full vault access is active. Your membership has been verified.':standardEligible?'Your 30-day offer ended; verified payments remain credited toward full access.':promoEligible?'Your verified payments count toward the ₦14,997 launch target.': 'Your payment progress updates after Paystack verification.';
+    if($('homePromoCountdown')&&!promoEligible){$('homePromoCountdown').textContent=profile.access_tier==='full'?'Lifetime full access is active.':standardEligible?'The 30-day offer has ended. Continue toward ₦35,000 at your pace.':'The timer starts after your ₦2,000 reader payment is verified.';}
     updatePromoCountdown(promoEligible?deadline:null);
     if(profile.access_tier==='full')$('payStatus').textContent='Full vault access is active.';
     else if(readerPlan&&deadline===null)$('payStatus').textContent='Your reader period start date could not be loaded. Contact FOUNDRR support before paying.';
